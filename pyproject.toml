@@ -1,0 +1,48 @@
+[project]
+name = "graph-update-policies"
+version = "0.1.0"
+description = "When and where to update a spatiotemporal graph forecaster"
+requires-python = "==3.10.*"
+dependencies = [
+    # Pinned to the upstream stack. CUDA 12.1 wheels support the V100s on Iris.
+    "torch==2.2.2",
+    "torch-geometric==2.5.3",
+    "torch-scatter==2.1.2+pt22cu121",
+    "torch-sparse==0.6.18+pt22cu121",
+    "torch-spatiotemporal==0.9.5",
+    "pytorch-lightning>=2.1,<2.2",
+    "numpy<2",
+    "setuptools<81",  # lightning 2.1 imports pkg_resources
+    "peakweather==0.2.2",
+    "hydra-core",
+    "omegaconf",
+    "wandb",
+    # analysis
+    "river<0.23",  # 0.23 has no Python 3.10 wheel
+    "arch",
+    "matplotlib",
+]
+
+[dependency-groups]
+dev = ["pytest", "ruff"]
+
+[tool.uv]
+package = false
+environments = ["sys_platform == 'linux' and platform_machine == 'x86_64'"]
+find-links = ["https://data.pyg.org/whl/torch-2.2.0+cu121.html"]
+
+[tool.uv.sources]
+torch = { index = "pytorch-cu121" }
+
+[[tool.uv.index]]
+name = "pytorch-cu121"
+url = "https://download.pytorch.org/whl/cu121"
+explicit = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "peakweather"]
+
+[tool.ruff]
+line-length = 100
+extend-exclude = ["peakweather"]

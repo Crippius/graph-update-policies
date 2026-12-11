@@ -1,0 +1,4 @@
+[submodule "peakweather"]
+	path = peakweather
+	url = https://github.com/Graph-Machine-Learning-Group/peakweather-forecasting.git
+	ignore = untracked
