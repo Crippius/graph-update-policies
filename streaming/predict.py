@@ -1,5 +1,4 @@
-"""Save a frozen checkpoint's forecasts over its whole test period.
-"""
+"""Save a frozen checkpoint's forecasts over its whole test period."""
 
 import argparse
 import os
@@ -15,14 +14,17 @@ from omegaconf import OmegaConf
 class Dumper:
     """Stands in for the Lightning Trainer: `run` calls only `test` when a checkpoint is given."""
 
-    def __init__(self, out, samples, batches):
-        self.out, self.samples, self.batches = out, samples, batches
+    def __init__(self, out, samples, batches, until=None):
+        self.out, self.samples, self.batches, self.until = out, samples, batches, until
 
     def test(self, predictor, dataloaders):
         subset = dataloaders.dataset  # the test split, in time order
         data = subset.dataset
         steps = data.get_horizon_indices(torch.as_tensor(subset.indices)).numpy()  # [T, H]
         start = steps[:, 0]
+        limit = len(start)
+        if self.until:
+            limit = int((data.index.values[start] < np.datetime64(self.until)).sum())
         target = data.target.numpy().astype(np.float32)  # [steps, nodes, (u, v)], original units
         mask = data.mask.numpy()
 
@@ -34,7 +36,7 @@ class Dumper:
         done = 0
         with torch.no_grad():
             for i, batch in enumerate(dataloaders):
-                if i == self.batches:
+                if i == self.batches or done >= limit:
                     break
                 batch = batch.to(device)
                 samples = predictor.predict_batch(
@@ -52,7 +54,8 @@ class Dumper:
                 es = [energy_score(samples[:, :, h], batch.y[:, h]) for h in range(steps.shape[1])]
                 forecasts["es"].append(torch.stack(es, 1).half().cpu().numpy())
 
-        forecasts = {k: np.concatenate(v) for k, v in forecasts.items()}
+        done = min(done, limit)
+        forecasts = {k: np.concatenate(v)[:done] for k, v in forecasts.items()}
         start = start[:done]
         first = start[0] - 1  # keep the last input of the first window, for persistence
         out = {
@@ -95,12 +98,14 @@ def main():
     parser.add_argument("--samples", type=int, default=100)
     parser.add_argument("--batch-size", type=int, default=16)
     parser.add_argument("--batches", type=int, help="stop early (local check)")
+    parser.add_argument("--until", help="forecast only windows starting before this date")
     parser.add_argument("--years", type=int, nargs="+", help="load fewer years (local check)")
     args = parser.parse_args()
 
     (checkpoint,) = args.checkpoint_dir.glob("*.ckpt")
     cfg = OmegaConf.load(args.checkpoint_dir / "config.yaml")
     cfg.load_model_path = str(checkpoint)
+    cfg.full_test_set = True  # the checkpoint's config may have switched it off
     cfg.batch_size = args.batch_size
     cfg.logger.name = "csv"
     cfg.dataset.hparams.root = os.path.join(os.environ.get("DATA_DIR", "data"), "v020")
@@ -108,8 +113,8 @@ def main():
     if args.years:
         cfg.dataset.hparams.years = args.years
 
-    upstream.Trainer = lambda **_: Dumper(args.out, args.samples, args.batches)
-    upstream.maybe_set_summary_metrics = lambda *_: None 
+    upstream.Trainer = lambda **_: Dumper(args.out, args.samples, args.batches, args.until)
+    upstream.maybe_set_summary_metrics = lambda *_: None
     upstream.run(cfg)
 
 
