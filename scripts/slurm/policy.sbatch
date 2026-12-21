@@ -1,7 +1,11 @@
 #!/bin/bash --login
-# Run a yearly update policy over 2022 to 2025 for one seed: at the start of each year, update the
-# model on everything labelled so far, then forecast that year. Submit from the repo root:
-#   sbatch --array=0 scripts/slurm/policy.sbatch finetune
+# Run a yearly update policy over 2022 to 2025 for one seed: at the start of each year, update
+# the model on what is labelled so far, then forecast that year. Policies:
+#   finetune         fine-tune on all history
+#   finetune-recent  fine-tune on the last year only
+#   retrain          retrain from scratch on all history
+# Submit from the repo root:
+#   sbatch --array=0 scripts/slurm/policy.sbatch finetune-recent
 #   sbatch --array=0 --time=06:00:00 scripts/slurm/policy.sbatch retrain
 # Needs the checkpoints in ~/graph-update-policies-checkpoints (override with CKPT_ROOT).
 #SBATCH --job-name=wind-policy
@@ -18,9 +22,10 @@ set -euo pipefail
 cd "$SLURM_SUBMIT_DIR"
 source scripts/slurm/env.sh
 
-policy="${1:?finetune or retrain}"
+policy="${1:?finetune, finetune-recent or retrain}"
 case "$policy" in
     finetune) flags=() ;;
+    finetune-recent) flags=(--recent-years 1) ;;
     retrain) flags=(--scratch) ;;
     *) echo "unknown policy $policy"; exit 1 ;;
 esac
