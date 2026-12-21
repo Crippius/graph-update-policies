@@ -1,5 +1,4 @@
-"""Monthly error of the frozen model and of persistence, from the files of `streaming.predict`.
-"""
+"""Monthly error of the frozen model and of persistence, from the files of `streaming.predict`."""
 
 import argparse
 from pathlib import Path

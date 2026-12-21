@@ -7,7 +7,9 @@ from omegaconf import OmegaConf
 
 def test_mptcn_forward():
     batch, window, horizon, nodes, channels = 2, 24, 24, 5, 2
-    hparams = OmegaConf.to_container(OmegaConf.load("peakweather/config/model/mptcn.yaml")).get("model")
+    hparams = OmegaConf.to_container(OmegaConf.load("peakweather/config/model/mptcn.yaml")).get(
+        "model"
+    )
     model = MPTCN_DiffConvModel(
         input_size=channels,
         horizon=horizon,
