@@ -8,6 +8,7 @@ import argparse
 import numpy as np
 import pandas as pd
 
+from streaming.seasons import SEASONS, season_of
 from streaming.station_error import station_table
 
 
@@ -64,9 +65,12 @@ def main():
     stations = list(station_table(args.data_dir).index)
     watch = [stations.index(s) for s in args.watch]
     year = t.astype("datetime64[Y]").astype(int) + 1970
+    season = season_of(t)
 
     rows = []
-    for label, sel in [("all", year > 0)] + [(str(v), year == v) for v in np.unique(year)]:
+    periods = [("all", year > 0)] + [(str(v), year == v) for v in np.unique(year)]
+    periods += [(name, season == i) for i, name in enumerate(SEASONS)]
+    for label, sel in periods:
         row = {
             "frozen": f_err[sel].sum() / f_n[sel].sum(),
             "policy": p_err[sel].sum() / p_n[sel].sum(),

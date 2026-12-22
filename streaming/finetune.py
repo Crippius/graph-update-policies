@@ -7,12 +7,15 @@ import time
 from pathlib import Path
 
 import numpy as np
+import torch
 from experiments import run_wind_prediction as upstream
 from omegaconf import OmegaConf
 from pytorch_lightning import Trainer
 from tsl.data import SpatioTemporalDataModule
 
-# Parameter name prefixes (of the MP-TCN+ checkpoint) for the parts that can be trained alone.
+from streaming.seasons import SEASONS
+
+# Parameter name prefixes for the parts that can be trained alone.
 PARTS = {
     "embeddings": ("model.emb.",),
     "decoder": ("model.decoder.", "model.sample_decoder."),
@@ -46,21 +49,31 @@ class FineTuneTrainer(Trainer):
         return super().fit(model, *args, **kwargs)
 
 
-class RecentDataModule(SpatioTemporalDataModule):
-    """Trains only on windows starting at or after `recent_from`.
+class FilteredDataModule(SpatioTemporalDataModule):
+    """Trains only on windows starting at or after `recent_from`, and, if `months` is set, on
+    (and validates with) windows whose first target falls in those months.
 
     The input scaling is still fitted on the full training split, as without the restriction, so
     that variants differ only in the data the weights are trained on.
     """
 
     recent_from = None
+    months = None
 
     def setup(self, stage=None):
         super().setup(stage)
+        data = self.torch_dataset
         if self.recent_from is not None:
-            data, indices = self.torch_dataset, np.asarray(self.trainset.indices)
+            indices = np.asarray(self.trainset.indices)
             starts = data.index.values[data.indices[indices].numpy()]
             self._trainset = type(self._trainset)(data, indices[starts >= self.recent_from])
+        if self.months:
+            for name in ("_trainset", "_valset"):
+                subset = getattr(self, name)
+                indices = np.asarray(subset.indices)
+                first = data.get_horizon_indices(torch.as_tensor(indices))[:, 0].numpy()
+                month = data.index.values[first].astype("datetime64[M]").astype(int) % 12 + 1
+                setattr(self, name, type(subset)(data, indices[np.isin(month, self.months)]))
 
 
 def main():
@@ -78,6 +91,9 @@ def main():
     parser.add_argument("--train-batches", type=int)
     parser.add_argument(
         "--recent-years", type=int, help="train only on windows from this many years before"
+    )
+    parser.add_argument(
+        "--season", choices=SEASONS, help="train and validate only on windows of this season"
     )
     parser.add_argument("--eval-samples", type=int, help="validation samples (local check)")
     parser.add_argument("--years", type=int, nargs="+", help="load fewer years (local check)")
@@ -114,11 +130,14 @@ def main():
         trainers.append(FineTuneTrainer(init=init, only=args.only, **kwargs))
         return trainers[0]
 
-    if args.recent_years:
-        RecentDataModule.recent_from = np.datetime64(
-            f"{year - args.recent_years:04d}-{month:02d}-{day:02d}"
-        )
-        upstream.SpatioTemporalDataModule = RecentDataModule
+    if args.recent_years or args.season:
+        if args.recent_years:
+            FilteredDataModule.recent_from = np.datetime64(
+                f"{year - args.recent_years:04d}-{month:02d}-{day:02d}"
+            )
+        if args.season:
+            FilteredDataModule.months = SEASONS[args.season]
+        upstream.SpatioTemporalDataModule = FilteredDataModule
     upstream.Trainer = make_trainer
     upstream.maybe_set_summary_metrics = lambda *_: None
     t0 = time.time()
