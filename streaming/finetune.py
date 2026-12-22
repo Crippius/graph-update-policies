@@ -12,17 +12,37 @@ from omegaconf import OmegaConf
 from pytorch_lightning import Trainer
 from tsl.data import SpatioTemporalDataModule
 
+# Parameter name prefixes (of the MP-TCN+ checkpoint) for the parts that can be trained alone.
+PARTS = {
+    "embeddings": ("model.emb.",),
+    "decoder": ("model.decoder.", "model.sample_decoder."),
+}
+
+
+def freeze_except(model, parts):
+    """Stops training every parameter outside the given parts; returns the trainable count."""
+    prefixes = tuple(p for part in parts for p in PARTS[part])
+    n = 0
+    for name, param in model.named_parameters():
+        param.requires_grad = name.startswith(prefixes)
+        n += param.numel() * param.requires_grad
+    return n
+
 
 class FineTuneTrainer(Trainer):
     """A Lightning Trainer that loads the starting weights right before training."""
 
-    def __init__(self, *args, init=None, **kwargs):
+    def __init__(self, *args, init=None, only=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.init = init
+        self.only = only
+        self.trainable = None
 
     def fit(self, model, *args, **kwargs):
         if self.init:
             model.load_model(self.init)
+        if self.only:
+            self.trainable = freeze_except(model, self.only)
         return super().fit(model, *args, **kwargs)
 
 
@@ -52,6 +72,9 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-4, help="fine-tuning learning rate")
     parser.add_argument("--epochs", type=int, default=20, help="fine-tuning, at most")
     parser.add_argument("--patience", type=int, default=5, help="fine-tuning early stopping")
+    parser.add_argument(
+        "--only", nargs="+", choices=PARTS, help="train only these parts, freezing the rest"
+    )
     parser.add_argument("--train-batches", type=int)
     parser.add_argument(
         "--recent-years", type=int, help="train only on windows from this many years before"
@@ -87,7 +110,8 @@ def main():
     trainers = []
 
     def make_trainer(**kwargs):
-        trainers.append(FineTuneTrainer(init=None if args.scratch else str(checkpoint), **kwargs))
+        init = None if args.scratch else str(checkpoint)
+        trainers.append(FineTuneTrainer(init=init, only=args.only, **kwargs))
         return trainers[0]
 
     if args.recent_years:
@@ -101,6 +125,8 @@ def main():
     upstream.run(cfg)
     seconds = time.time() - t0
     info = {"date": args.date, "seconds": seconds, "epochs": trainers[0].current_epoch}
+    if args.only:
+        info["trainable"] = trainers[0].trainable
     (args.out / "update.json").write_text(json.dumps(info))
     print(f"update at {args.date}: {info}")
 

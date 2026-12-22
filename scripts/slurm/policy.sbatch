@@ -4,6 +4,8 @@
 #   finetune         fine-tune on all history
 #   finetune-recent  fine-tune on the last year only
 #   retrain          retrain from scratch on all history
+#   finetune-embeddings  fine-tune only the station embeddings (0.6% of the weights)
+#   finetune-decoder     fine-tune only the decoder (25% of the weights)
 # Schedules (second argument, default yearly): yearly = 3 updates, quarterly = 12, monthly = 34.
 # Submit from the repo root:
 #   sbatch --array=0 scripts/slurm/policy.sbatch finetune-recent
@@ -29,6 +31,8 @@ policy="${1:?finetune, finetune-recent or retrain}"
 case "$policy" in
     finetune) flags=() ;;
     finetune-recent) flags=(--recent-years 1) ;;
+    finetune-embeddings) flags=(--only embeddings) ;;
+    finetune-decoder) flags=(--only decoder) ;;
     retrain) flags=(--scratch) ;;
     *) echo "unknown policy $policy"; exit 1 ;;
 esac
