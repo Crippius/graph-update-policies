@@ -21,6 +21,8 @@ dependencies = [
     "river<0.23",  # 0.23 has no Python 3.10 wheel
     "arch",
     "matplotlib",
+    "chronos-forecasting>=2.3.2",
+    "transformers<5",
 ]
 
 [dependency-groups]
